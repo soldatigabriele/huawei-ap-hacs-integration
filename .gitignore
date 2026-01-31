@@ -23,3 +23,4 @@ venv/
 
 # Backups (contain sensitive config)
 backups/
+*.png

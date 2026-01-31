@@ -57,11 +57,26 @@
       },
       "clients": {
         "name": "Connected Clients"
+      },
+      "firmware_version": {
+        "name": "Firmware Version"
+      },
+      "channel_utilization": {
+        "name": "Channel Utilization"
+      },
+      "max_power": {
+        "name": "Max Power"
+      },
+      "ssid": {
+        "name": "SSID"
       }
     },
     "binary_sensor": {
       "online": {
         "name": "Online"
+      },
+      "power_supply_ok": {
+        "name": "Power Supply"
       }
     },
     "number": {

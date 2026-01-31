@@ -21,6 +21,11 @@ BINARY_SENSOR_DESCRIPTIONS = [
         name="Online",
         device_class=BinarySensorDeviceClass.CONNECTIVITY,
     ),
+    BinarySensorEntityDescription(
+        key="power_supply_ok",
+        name="Power Supply",
+        device_class=BinarySensorDeviceClass.POWER,
+    ),
 ]
 
 
@@ -32,16 +37,18 @@ async def async_setup_entry(
     """Set up Huawei AP binary sensors."""
     coordinator: HuaweiAPCoordinator = hass.data[DOMAIN][entry.entry_id]
 
-    entities = [
-        HuaweiAPBinarySensor(coordinator, entry, description)
-        for description in BINARY_SENSOR_DESCRIPTIONS
-    ]
+    entities = []
+    for description in BINARY_SENSOR_DESCRIPTIONS:
+        if description.key == "online":
+            entities.append(HuaweiAPOnlineSensor(coordinator, entry, description))
+        elif description.key == "power_supply_ok":
+            entities.append(HuaweiAPPowerSupplySensor(coordinator, entry, description))
 
     async_add_entities(entities)
 
 
-class HuaweiAPBinarySensor(CoordinatorEntity[HuaweiAPCoordinator], BinarySensorEntity):
-    """Binary sensor for Huawei AP."""
+class HuaweiAPBinarySensorBase(CoordinatorEntity[HuaweiAPCoordinator], BinarySensorEntity):
+    """Base binary sensor for Huawei AP."""
 
     _attr_has_entity_name = True
 
@@ -62,7 +69,27 @@ class HuaweiAPBinarySensor(CoordinatorEntity[HuaweiAPCoordinator], BinarySensorE
             "model": "AirEngine 5760-51",
         }
 
+
+class HuaweiAPOnlineSensor(HuaweiAPBinarySensorBase):
+    """Binary sensor for AP online status."""
+
     @property
     def is_on(self) -> bool:
         """Return true if the AP is online."""
         return self.coordinator.data.online if self.coordinator.data else False
+
+
+class HuaweiAPPowerSupplySensor(HuaweiAPBinarySensorBase):
+    """Binary sensor for power supply status."""
+
+    @property
+    def is_on(self) -> bool:
+        """Return true if power supply is OK (sufficient PoE)."""
+        return self.coordinator.data.power_supply_ok if self.coordinator.data else True
+
+    @property
+    def icon(self) -> str:
+        """Return icon based on power status."""
+        if self.coordinator.data and not self.coordinator.data.power_supply_ok:
+            return "mdi:flash-alert"
+        return "mdi:flash"

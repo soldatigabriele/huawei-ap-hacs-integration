@@ -25,6 +25,19 @@ COMMAND_TIMEOUT = 30
 
 
 @dataclass
+class ClientInfo:
+    """Data class for connected client information."""
+    mac: str
+    ip: str | None = None
+    band: str | None = None
+    wifi_type: str | None = None
+    rssi: int | None = None
+    rx_rate: int | None = None
+    tx_rate: int | None = None
+    ssid: str | None = None
+
+
+@dataclass
 class APStatus:
     """Data class holding AP status information."""
 
@@ -37,6 +50,7 @@ class APStatus:
     channel: int | None = None
     bandwidth: str | None = None
     power: int | None = None
+    max_power: int | None = None
     clients: int = 0
     wifi_5g_on: bool = False
     wifi_2g_on: bool = False
@@ -44,6 +58,12 @@ class APStatus:
     night_start: time | None = None
     night_end: time | None = None
     ap_mode: str = "fat"
+    # New fields
+    power_supply_ok: bool = True
+    firmware_version: str | None = None
+    channel_utilization: int | None = None
+    ssid: str | None = None
+    client_list: list[ClientInfo] | None = None
 
 
 class HuaweiAPClient:
@@ -201,73 +221,92 @@ class HuaweiAPClient:
                 "display version",
                 "display vap all",
                 "display radio all",
+                "display station all",
                 "display current-configuration | include auto-off",
             ])
 
             status.online = True
+            _LOGGER.debug("AP output: %s", output[:2000])
 
-            # Parse temperature
-            temp_match = re.search(r"CPU0\s+\d+\s+(\d+)", output)
-            if temp_match:
-                status.temperature = float(temp_match.group(1))
+            # Parse temperature - format: "AirEngine5760-51-CPU0       NORMAL    110    -15    54"
+            # Get the last number on lines containing CPU and NORMAL
+            temp_matches = re.findall(
+                r"CPU\d?\s+NORMAL\s+\d+\s+-?\d+\s+(\d+)",
+                output,
+            )
+            if temp_matches:
+                # Use the first CPU temperature
+                status.temperature = float(temp_matches[0])
 
-            # Parse CPU usage
-            cpu_match = re.search(r"CPU\s+Usage\s*:\s*(\d+(?:\.\d+)?)\s*%", output, re.IGNORECASE)
-            if not cpu_match:
-                cpu_match = re.search(r"(\d+(?:\.\d+)?)\s*%\s*CPU", output, re.IGNORECASE)
+            # Parse CPU usage - format: "CPU   Usage:  7.1%   Max: 62.3%"
+            cpu_match = re.search(r"CPU\s+Usage:\s*(\d+(?:\.\d+)?)\s*%", output)
             if cpu_match:
                 status.cpu_usage = float(cpu_match.group(1))
 
-            # Parse memory usage
-            mem_match = re.search(r"Memory\s+Using\s+Percentage\s*:\s*(\d+(?:\.\d+)?)\s*%", output, re.IGNORECASE)
-            if not mem_match:
-                mem_match = re.search(r"(\d+(?:\.\d+)?)\s*%.*memory", output, re.IGNORECASE)
+            # Parse memory usage - format: "Memory Using Percentage Is: 50%"
+            mem_match = re.search(r"Memory\s+Using\s+Percentage\s+Is:\s*(\d+)\s*%", output)
             if mem_match:
                 status.memory_usage = float(mem_match.group(1))
 
-            # Parse uptime
+            # Parse uptime - format: "uptime is 0 week, 0 day, 3 hours, 55 minutes"
             uptime_match = re.search(
-                r"uptime\s+is\s+(\d+)\s+day[s]?,\s*(\d+)\s+hour[s]?,\s*(\d+)\s+minute",
+                r"uptime\s+is\s+(\d+)\s+week[s]?,\s*(\d+)\s+day[s]?,\s*(\d+)\s+hour[s]?,\s*(\d+)\s+minute",
                 output,
                 re.IGNORECASE,
             )
             if uptime_match:
-                days = int(uptime_match.group(1))
-                hours = int(uptime_match.group(2))
-                minutes = int(uptime_match.group(3))
-                status.uptime = f"{days}d {hours}h {minutes}m"
-                status.uptime_seconds = days * 86400 + hours * 3600 + minutes * 60
+                weeks = int(uptime_match.group(1))
+                days = int(uptime_match.group(2))
+                hours = int(uptime_match.group(3))
+                minutes = int(uptime_match.group(4))
+                total_days = weeks * 7 + days
+                if total_days > 0:
+                    status.uptime = f"{total_days}d {hours}h {minutes}m"
+                else:
+                    status.uptime = f"{hours}h {minutes}m"
+                status.uptime_seconds = total_days * 86400 + hours * 3600 + minutes * 60
 
-            # Parse radio status and VAP status
-            # Check if radio 1 (5GHz) has active VAPs
-            vap_5g_match = re.search(r"Radio\s*1.*?(?:Up|Active)", output, re.IGNORECASE | re.DOTALL)
-            status.wifi_5g_on = bool(vap_5g_match)
+            # Parse radio table - format:
+            # AP ID Name            RfID  Band  Type    ST  CH/BW          CE/ME   STA    CU    WM
+            # 0     eca1-d153-2250  1     5G    11ax    on  149/80M        15/29   2      0%    normal
+            
+            # Find 5GHz radio line (RfID 1, Band 5G)
+            radio_5g_match = re.search(
+                r"^\s*\d+\s+\S+\s+1\s+5G\s+\S+\s+(\w+)\s+(\d+|-)/([\d\w]+|-)\s+(\d+|-)/(\d+|-)\s+(\d+)",
+                output,
+                re.MULTILINE,
+            )
+            if radio_5g_match:
+                radio_status = radio_5g_match.group(1).lower()
+                channel = radio_5g_match.group(2)
+                bandwidth = radio_5g_match.group(3)
+                eirp = radio_5g_match.group(4)
+                sta_count = radio_5g_match.group(6)
+                
+                # WiFi is on if status is "on" and has a valid channel
+                status.wifi_5g_on = radio_status == "on" and channel != "-"
+                
+                if channel != "-":
+                    status.channel = int(channel)
+                if bandwidth != "-":
+                    status.bandwidth = bandwidth
+                if eirp != "-":
+                    status.power = int(eirp)
+                status.clients = int(sta_count)
 
-            # Check if radio 0 (2.4GHz) has active VAPs
-            vap_2g_match = re.search(r"Radio\s*0.*?(?:Up|Active)", output, re.IGNORECASE | re.DOTALL)
-            status.wifi_2g_on = bool(vap_2g_match)
+            # Find 2.4GHz radio line (RfID 0, Band 2.4G)
+            radio_2g_match = re.search(
+                r"^\s*\d+\s+\S+\s+0\s+2\.4G\s+\S+\s+(\w+)\s+(\d+|-)/([\d\w]+|-)",
+                output,
+                re.MULTILINE,
+            )
+            if radio_2g_match:
+                radio_status = radio_2g_match.group(1).lower()
+                channel = radio_2g_match.group(2)
+                # 2.4GHz is on if status is "on" and has a valid channel
+                status.wifi_2g_on = radio_status == "on" and channel != "-"
 
-            # Parse channel
-            channel_match = re.search(r"Channel\s*:\s*(\d+)", output)
-            if channel_match:
-                status.channel = int(channel_match.group(1))
-
-            # Parse bandwidth
-            bw_match = re.search(r"Bandwidth\s*:\s*(\d+MHz)", output, re.IGNORECASE)
-            if bw_match:
-                status.bandwidth = bw_match.group(1)
-
-            # Parse EIRP
-            eirp_match = re.search(r"EIRP\s*:\s*(\d+)", output)
-            if eirp_match:
-                status.power = int(eirp_match.group(1))
-
-            # Parse client count
-            client_matches = re.findall(r"STA\s+Num\s*:\s*(\d+)", output)
-            if client_matches:
-                status.clients = sum(int(c) for c in client_matches)
-
-            # Parse night mode
+            # Parse night mode from config
             night_match = re.search(
                 r"auto-off\s+service\s+start-time\s+(\d{2}):(\d{2}):\d{2}\s+end-time\s+(\d{2}):(\d{2}):\d{2}",
                 output,
@@ -279,11 +318,85 @@ class HuaweiAPClient:
             else:
                 status.night_mode_enabled = False
 
-            # Parse AP mode
-            if "ap-mode fat" in output.lower():
+            # Parse AP mode - from login banner "Current mode: Fat"
+            if "current mode: fat" in output.lower():
                 status.ap_mode = "fat"
-            elif "ap-mode fit" in output.lower():
+            elif "current mode: fit" in output.lower():
                 status.ap_mode = "fit"
+
+            # Parse power supply status - "power supply is insufficient (Limited)"
+            if "insufficient" in output.lower() or "limited" in output.lower():
+                status.power_supply_ok = False
+            else:
+                status.power_supply_ok = True
+
+            # Parse firmware version - "V200R021C10SPC100"
+            firmware_match = re.search(r"V\d{3}R\d{3}C\d{2}(?:SPC\d+)?", output)
+            if firmware_match:
+                status.firmware_version = firmware_match.group(0)
+
+            # Parse channel utilization from radio table - "CU" column shows "0%"
+            cu_match = re.search(
+                r"^\s*\d+\s+\S+\s+1\s+5G\s+\S+\s+\w+\s+[\d-]+/[\d\w-]+\s+[\d-]+/[\d-]+\s+\d+\s+(\d+)%",
+                output,
+                re.MULTILINE,
+            )
+            if cu_match:
+                status.channel_utilization = int(cu_match.group(1))
+
+            # Parse max EIRP from radio table - "CE/ME" shows "15/29"
+            max_eirp_match = re.search(
+                r"^\s*\d+\s+\S+\s+1\s+5G\s+\S+\s+\w+\s+[\d-]+/[\d\w-]+\s+\d+/(\d+)",
+                output,
+                re.MULTILINE,
+            )
+            if max_eirp_match:
+                status.max_power = int(max_eirp_match.group(1))
+
+            # Parse SSID from VAP table - "SSID" column
+            ssid_match = re.search(
+                r"WPA.*?PSK\s+\d+\s+(\S+)\s*$",
+                output,
+                re.MULTILINE,
+            )
+            if ssid_match:
+                status.ssid = ssid_match.group(1)
+
+            # Parse connected clients from "display station all"
+            # Format: MAC          AP ID Ap name        Rf/WLAN  Band  Type  Rx/Tx      RSSI  VLAN  IP address       SSID
+            # 6284-0aa2-0dab   0     eca1-d153-2250 1/2      5G    11ax  108/72     -80   1     192.168.1.15     HuaweiAP
+            client_list = []
+            client_pattern = re.compile(
+                r"^([0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4})\s+"  # MAC
+                r"\d+\s+\S+\s+"  # AP ID, AP name
+                r"\d+/\d+\s+"  # Rf/WLAN
+                r"(\S+)\s+"  # Band (5G, 2.4G)
+                r"(\S+)\s+"  # Type (11ax, 11ac, etc)
+                r"(\d+)/(\d+)\s+"  # Rx/Tx rates
+                r"(-?\d+)\s+"  # RSSI
+                r"\d+\s+"  # VLAN
+                r"(\S+)\s+"  # IP address
+                r"(\S+)",  # SSID
+                re.MULTILINE,
+            )
+            for match in client_pattern.finditer(output):
+                client = ClientInfo(
+                    mac=match.group(1),
+                    band=match.group(2),
+                    wifi_type=match.group(3),
+                    rx_rate=int(match.group(4)),
+                    tx_rate=int(match.group(5)),
+                    rssi=int(match.group(6)),
+                    ip=match.group(7),
+                    ssid=match.group(8),
+                )
+                client_list.append(client)
+            
+            if client_list:
+                status.client_list = client_list
+                # Also get SSID from first client if not found earlier
+                if not status.ssid and client_list[0].ssid:
+                    status.ssid = client_list[0].ssid
 
         except Exception as err:
             _LOGGER.error("Failed to get AP status: %s", err)

@@ -68,6 +68,29 @@ SENSOR_DESCRIPTIONS = [
         state_class=SensorStateClass.MEASUREMENT,
         icon="mdi:devices",
     ),
+    SensorEntityDescription(
+        key="firmware_version",
+        name="Firmware Version",
+        icon="mdi:information-outline",
+    ),
+    SensorEntityDescription(
+        key="channel_utilization",
+        name="Channel Utilization",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:chart-line",
+    ),
+    SensorEntityDescription(
+        key="max_power",
+        name="Max Power",
+        native_unit_of_measurement="dBm",
+        icon="mdi:signal-variant",
+    ),
+    SensorEntityDescription(
+        key="ssid",
+        name="SSID",
+        icon="mdi:wifi",
+    ),
 ]
 
 
@@ -134,12 +157,41 @@ class HuaweiAPSensor(CoordinatorEntity[HuaweiAPCoordinator], SensorEntity):
             return data.power
         elif key == "clients":
             return data.clients
+        elif key == "firmware_version":
+            return data.firmware_version
+        elif key == "channel_utilization":
+            return data.channel_utilization
+        elif key == "max_power":
+            return data.max_power
+        elif key == "ssid":
+            return data.ssid
 
         return None
 
     @property
     def extra_state_attributes(self):
         """Return extra state attributes."""
-        if self.entity_description.key == "uptime" and self.coordinator.data:
-            return {"uptime_seconds": self.coordinator.data.uptime_seconds}
+        key = self.entity_description.key
+        data = self.coordinator.data
+        
+        if not data:
+            return None
+            
+        if key == "uptime":
+            return {"uptime_seconds": data.uptime_seconds}
+        elif key == "clients" and data.client_list:
+            # Return detailed client info as attributes
+            clients = []
+            for client in data.client_list:
+                clients.append({
+                    "mac": client.mac,
+                    "ip": client.ip,
+                    "band": client.band,
+                    "wifi_type": client.wifi_type,
+                    "rssi": client.rssi,
+                    "rx_rate_mbps": client.rx_rate,
+                    "tx_rate_mbps": client.tx_rate,
+                    "ssid": client.ssid,
+                })
+            return {"client_details": clients}
         return None
