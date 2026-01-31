@@ -1,0 +1,98 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Huawei AP",
+        "description": "Enter the connection details for your Huawei AirEngine AP.",
+        "data": {
+          "host": "IP Address",
+          "port": "SSH Port",
+          "username": "Username",
+          "password": "Password",
+          "scan_interval": "Scan Interval (seconds)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect to the AP. Check the IP address and credentials.",
+      "unknown": "An unexpected error occurred."
+    },
+    "abort": {
+      "already_configured": "This AP is already configured."
+    }
+  },
+  "entity": {
+    "switch": {
+      "wifi_5g": {
+        "name": "5GHz WiFi"
+      },
+      "wifi_2g": {
+        "name": "2.4GHz WiFi"
+      },
+      "night_mode": {
+        "name": "Night Mode"
+      }
+    },
+    "sensor": {
+      "temperature": {
+        "name": "Temperature"
+      },
+      "cpu_usage": {
+        "name": "CPU Usage"
+      },
+      "memory_usage": {
+        "name": "Memory Usage"
+      },
+      "uptime": {
+        "name": "Uptime"
+      },
+      "channel": {
+        "name": "Channel"
+      },
+      "bandwidth": {
+        "name": "Bandwidth"
+      },
+      "power": {
+        "name": "Current Power"
+      },
+      "clients": {
+        "name": "Connected Clients"
+      }
+    },
+    "binary_sensor": {
+      "online": {
+        "name": "Online"
+      }
+    },
+    "number": {
+      "power": {
+        "name": "Transmit Power"
+      }
+    },
+    "button": {
+      "save_config": {
+        "name": "Save Configuration"
+      },
+      "reboot": {
+        "name": "Reboot"
+      }
+    },
+    "time": {
+      "night_start": {
+        "name": "Night Mode Start"
+      },
+      "night_end": {
+        "name": "Night Mode End"
+      }
+    },
+    "select": {
+      "ap_mode": {
+        "name": "AP Mode",
+        "state": {
+          "fat": "FAT (Standalone)",
+          "fit": "FIT (Managed)"
+        }
+      }
+    }
+  }
+}
