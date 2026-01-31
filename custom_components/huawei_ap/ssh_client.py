@@ -66,35 +66,63 @@ class HuaweiAPClient:
     async def test_connection(self) -> bool:
         """Test if we can connect to the AP."""
         try:
-            async with asyncssh.connect(
-                self.host,
-                port=self.port,
-                username=self.username,
-                password=self.password,
-                known_hosts=None,
-                connect_timeout=CONNECT_TIMEOUT,
-            ) as conn:
-                result = await asyncio.wait_for(
-                    conn.run("display version", check=False),
-                    timeout=COMMAND_TIMEOUT,
-                )
-                return result.exit_status == 0 or "Huawei" in result.stdout
+            async with asyncssh.connect(**self._get_ssh_options()) as conn:
+                # Huawei requires interactive PTY session
+                async with conn.create_process(
+                    term_type="vt100",
+                    term_size=(200, 50),
+                ) as process:
+                    # Wait for initial prompt
+                    output = ""
+                    try:
+                        while True:
+                            chunk = await asyncio.wait_for(
+                                process.stdout.read(4096),
+                                timeout=10,
+                            )
+                            if not chunk:
+                                break
+                            output += chunk
+                            # Check for Huawei prompt
+                            if re.search(r"[<\[][\w-]+[>\]]", output):
+                                break
+                            # Check for password change prompt
+                            if "change" in output.lower() and "password" in output.lower():
+                                break
+                    except asyncio.TimeoutError:
+                        pass
+
+                    # Send quit to close cleanly
+                    process.stdin.write("quit\n")
+                    
+                    # Check if we got a valid Huawei prompt
+                    return bool(re.search(r"[<\[][\w-]+[>\]]", output))
         except Exception as err:
             _LOGGER.error("Connection test failed: %s", err)
             return False
+
+    def _get_ssh_options(self) -> dict:
+        """Get SSH connection options for Huawei compatibility."""
+        return {
+            "host": self.host,
+            "port": self.port,
+            "username": self.username,
+            "password": self.password,
+            "known_hosts": None,
+            "connect_timeout": CONNECT_TIMEOUT,
+            # Huawei devices may need older algorithms
+            "kex_algs": ["diffie-hellman-group14-sha1", "diffie-hellman-group1-sha1",
+                        "diffie-hellman-group-exchange-sha256", "diffie-hellman-group-exchange-sha1",
+                        "ecdh-sha2-nistp256", "ecdh-sha2-nistp384", "ecdh-sha2-nistp521"],
+            "encryption_algs": ["aes128-ctr", "aes192-ctr", "aes256-ctr", "aes128-cbc", "aes256-cbc", "3des-cbc"],
+            "server_host_key_algs": ["ssh-rsa", "rsa-sha2-256", "rsa-sha2-512", "ecdsa-sha2-nistp256"],
+        }
 
     async def _run_commands(self, commands: list[str]) -> str:
         """Run multiple commands in a single SSH session."""
         async with self._lock:
             try:
-                async with asyncssh.connect(
-                    self.host,
-                    port=self.port,
-                    username=self.username,
-                    password=self.password,
-                    known_hosts=None,
-                    connect_timeout=CONNECT_TIMEOUT,
-                ) as conn:
+                async with asyncssh.connect(**self._get_ssh_options()) as conn:
                     # Huawei CLI needs interactive session
                     async with conn.create_process(
                         term_type="vt100",
