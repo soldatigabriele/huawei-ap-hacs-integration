@@ -477,7 +477,7 @@ save
 system-view
 wlan
 radio-5g-profile name default
-undo auto-off service start-time
+undo auto-off service
 quit
 quit
 quit
@@ -657,16 +657,66 @@ display memory-usage
 display current-configuration
 ```
 
+## Time and NTP Configuration
+
+### Set Timezone
+
+**Important:** Run from user view (`<hostname>` prompt), NOT system-view!
+
+```
+clock timezone CET add 01:00:00
+save
+```
+
+Common timezones:
+- `CET add 01:00:00` - Central European Time (Italy, Germany, France)
+- `GMT add 00:00:00` - UK/Ireland
+- `EST minus 05:00:00` - US Eastern
+- `PST minus 08:00:00` - US Pacific
+
+### Set Date/Time Manually
+
+```
+clock datetime HH:MM:SS YYYY-MM-DD
+```
+
+Example:
+```
+clock datetime 22:42:00 2026-01-31
+save
+```
+
+### Enable NTP (Automatic Time Sync)
+
+```
+system-view
+ntp-service enable
+ntp-service unicast-server 216.239.35.0
+ntp-service unicast-server 216.239.35.4
+quit
+save
+```
+
+**Note:** NTP requires IP addresses, not hostnames. Above are Google's NTP servers.
+
+### Check NTP Status
+
+```
+display ntp-service status
+display ntp-service sessions
+```
+
 ---
 
 *Last updated: 2026-01-31*
 *Configuration saved: Yes (flash:/vrpcfg.zip)*
 
 **Current Config Summary:**
-- 5GHz only (2.4GHz disabled)
-- Channel 149 / 80MHz bandwidth
-- EIRP: 18 dBm
-- Night mode: 00:30-08:00 (radio off)
+- 5GHz: Channel 149 / 80MHz / 18 dBm
+- 2.4GHz: Channel 1 / 20MHz / 15 dBm
+- Night mode: **Disabled**
+- Timezone: CET (UTC+1)
+- NTP: Enabled (Google time servers)
 - Beacon interval: 200 TUs
 - HTTP disabled (SSH only)
 - LED off

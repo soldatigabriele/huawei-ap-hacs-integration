@@ -505,7 +505,7 @@ class HuaweiAPClient:
                     f"end-time {end.strftime('%H:%M')}:00"
                 )
             else:
-                commands.append("undo auto-off service start-time")
+                commands.append("undo auto-off service")
 
             await self._run_config_commands(commands)
             return True
